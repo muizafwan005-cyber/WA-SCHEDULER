@@ -52,7 +52,7 @@ object SendCoordinator {
     }
 
     private const val TIMEOUT_MS = 45_000L
-    private const val MAX_ATTEMPTS = 3
+    private const val MAX_ATTEMPTS = 2
     private val handler = Handler(Looper.getMainLooper())
     private val queue = ArrayDeque<QueueItem>()
     private val batches = mutableMapOf<String, BatchProgress>()
