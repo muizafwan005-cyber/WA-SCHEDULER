@@ -278,24 +278,42 @@ object SendCoordinator {
     }
 
     /**
-     * Tutup WhatsApp (ke Home) dan pastikan benar-benar sudah keluar dari WhatsApp / dialog pilihan
-     * sebelum penerima berikutnya dibuka. Sebelumnya hanya menunggu 2,5 detik tanpa memeriksa,
-     * sehingga WhatsApp/dialog Xiaomi dari penerima sebelumnya masih tersisa dan penerima ke-2 gagal.
+     * Keluar dari WhatsApp dengan tombol BACK (bukan Home) sampai aplikasi ini kembali ke depan.
+     * Penyebab penerima ke-2 gagal: setelah Home, aplikasi ada di latar belakang dan MIUI memblokir
+     * pembukaan WhatsApp (maupun naik ke depan lagi). Dengan BACK, task WhatsApp ditutup dan layar
+     * kembali ke aplikasi ini, sehingga peluncuran berikutnya sama seperti penerima pertama.
      */
     private fun goHomeThenNext() {
         settling = true
-        WaAccessibilityService.instance?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
-        handler.postDelayed({ settle(0) }, 1500)
+        WaAccessibilityService.instance?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+        handler.postDelayed({ settle(0) }, 1200)
     }
 
     private fun settle(n: Int) {
         val svc = WaAccessibilityService.instance
-        if (svc != null && n < 4 && svc.isWaOrChooserForeground()) {
-            svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
-            handler.postDelayed({ settle(n + 1) }, 1200)
+        if (svc != null && n < 7 && !svc.isOwnAppForeground()) {
+            if (svc.isWaOrChooserForeground()) {
+                svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+            } else {
+                // Sudah keluar dari WhatsApp tetapi bukan di aplikasi ini (mis. Home): coba naik ke depan
+                val ctx = appCtx
+                if (ctx != null) {
+                    try {
+                        svc.startActivity(
+                            Intent(ctx, MainActivity::class.java).addFlags(
+                                Intent.FLAG_ACTIVITY_NEW_TASK or
+                                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                            )
+                        )
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+            handler.postDelayed({ settle(n + 1) }, 1000)
             return
         }
-        handler.postDelayed({ startNext() }, 1200)
+        handler.postDelayed({ startNext() }, 800)
     }
 
     private fun record(ctx: Context, s: Schedule, ok: Boolean, msg: String) {
