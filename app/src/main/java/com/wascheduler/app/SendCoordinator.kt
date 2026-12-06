@@ -15,7 +15,8 @@ object SendCoordinator {
     private class QueueItem(
         val scheduleId: String,
         val recipient: Recipient,
-        val batchKey: String
+        val batchKey: String,
+        val attempt: Int = 1
     )
 
     private class BatchProgress(
@@ -31,8 +32,11 @@ object SendCoordinator {
         val isGroup: Boolean,
         val target: String,
         val pkg: String,
-        val settleMs: Long = 4000L
+        val settleMs: Long = 4000L,
+        val recipient: Recipient = Recipient(""),
+        val attempt: Int = 1
     ) {
+        var chooserClicks = 0
         var launchedAt = 0L
         var relaunches = 0
         var launch: (() -> Unit)? = null
@@ -47,11 +51,16 @@ object SendCoordinator {
         var pickAttempts = 0
     }
 
-    private const val TIMEOUT_MS = 60_000L
+    private const val TIMEOUT_MS = 45_000L
+    private const val MAX_ATTEMPTS = 3
     private val handler = Handler(Looper.getMainLooper())
     private val queue = ArrayDeque<QueueItem>()
     private val batches = mutableMapOf<String, BatchProgress>()
     private var appCtx: Context? = null
+
+    /** true selama jeda antar penerima (WhatsApp sedang ditutup), agar job baru tidak menumpuk. */
+    @Volatile
+    private var settling = false
 
     @Volatile
     var current: Job? = null
@@ -95,10 +104,11 @@ object SendCoordinator {
         list.forEach { recipient ->
             queue.addLast(QueueItem(id, recipient, batchKey))
         }
-        if (current == null) handler.post { startNext() }
+        if (current == null && !settling) handler.post { startNext() }
     }
 
     private fun startNext() {
+        settling = false
         if (current != null) return
         val ctx = appCtx ?: return
         val item = queue.removeFirstOrNull() ?: return
@@ -147,6 +157,8 @@ object SendCoordinator {
             isGroup = isSearchMode,
             target = jobTarget,
             pkg = pkg,
+            recipient = item.recipient,
+            attempt = item.attempt,
             // Foto lebih banyak = WhatsApp butuh waktu lebih lama memproses sebelum tombol Kirim selesai
             settleMs = (4000L + 1500L * s.attachments.size).coerceAtMost(15000L)
         )
@@ -156,6 +168,8 @@ object SendCoordinator {
             j.launch = { service.startActivity(WaUtil.buildIntent(ctx, singleSchedule, pkg)) }
         }
 
+        // Bersihkan sisa status dialog pilihan WhatsApp dari pengiriman sebelumnya
+        service.resetChooserState()
         WaUtil.wakeScreen(ctx)
         try {
             service.startActivity(WaUtil.buildIntent(ctx, singleSchedule, pkg))
@@ -190,6 +204,17 @@ object SendCoordinator {
         handler.removeCallbacks(ticker)
 
         val ctx = appCtx
+
+        // Gagal SEBELUM tombol Kirim ditekan (WA tidak terbuka, dialog pilihan macet, dsb):
+        // aman diulang karena belum ada pesan yang terkirim, jadi tidak mungkin dobel.
+        if (!ok && job.clicks == 0 && job.attempt < MAX_ATTEMPTS && ctx != null &&
+            Store.get(ctx, job.scheduleId) != null
+        ) {
+            queue.addFirst(QueueItem(job.scheduleId, job.recipient, job.batchKey, job.attempt + 1))
+            goHomeThenNext()
+            return
+        }
+
         val progress = batches[job.batchKey]
         if (progress != null) {
             progress.done++
@@ -217,10 +242,28 @@ object SendCoordinator {
             Toast.makeText(ctx, toastText, Toast.LENGTH_LONG).show()
         }
 
-        WaAccessibilityService.instance?.performGlobalAction(
-            AccessibilityService.GLOBAL_ACTION_HOME
-        )
-        handler.postDelayed({ startNext() }, 2500)
+        goHomeThenNext()
+    }
+
+    /**
+     * Tutup WhatsApp (ke Home) dan pastikan benar-benar sudah keluar dari WhatsApp / dialog pilihan
+     * sebelum penerima berikutnya dibuka. Sebelumnya hanya menunggu 2,5 detik tanpa memeriksa,
+     * sehingga WhatsApp/dialog Xiaomi dari penerima sebelumnya masih tersisa dan penerima ke-2 gagal.
+     */
+    private fun goHomeThenNext() {
+        settling = true
+        WaAccessibilityService.instance?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+        handler.postDelayed({ settle(0) }, 1500)
+    }
+
+    private fun settle(n: Int) {
+        val svc = WaAccessibilityService.instance
+        if (svc != null && n < 4 && svc.isWaOrChooserForeground()) {
+            svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+            handler.postDelayed({ settle(n + 1) }, 1200)
+            return
+        }
+        handler.postDelayed({ startNext() }, 1200)
     }
 
     private fun record(ctx: Context, s: Schedule, ok: Boolean, msg: String) {
