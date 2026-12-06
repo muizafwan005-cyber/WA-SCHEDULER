@@ -2,6 +2,7 @@ package com.wascheduler.app
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
+import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -171,24 +172,55 @@ object SendCoordinator {
         // Bersihkan sisa status dialog pilihan WhatsApp dari pengiriman sebelumnya
         service.resetChooserState()
         WaUtil.wakeScreen(ctx)
-        try {
-            service.startActivity(WaUtil.buildIntent(ctx, singleSchedule, pkg))
-        } catch (e: Exception) {
-            finish(false, "Gagal membuka WhatsApp: ${e.message}")
-            return
+        launchWithFront(ctx, service) {
+            try {
+                service.startActivity(WaUtil.buildIntent(ctx, singleSchedule, pkg))
+            } catch (e: Exception) {
+                finish(false, "Gagal membuka WhatsApp: ${e.message}")
+            }
         }
         handler.postDelayed(timeout, TIMEOUT_MS)
         handler.postDelayed(ticker, 1500)
     }
 
+    /**
+     * Android/MIUI memblokir pembukaan WhatsApp (lewat dialog pilihan "Aplikasi ganda") jika
+     * aplikasi ini sedang di latar belakang. Itu sebabnya penerima ke-1 berhasil (aplikasi masih
+     * di depan) tetapi penerima ke-2 gagal (layar sudah di Home). Solusi: bawa aplikasi ini ke depan
+     * dulu, tunggu sebentar, baru buka WhatsApp.
+     */
+    private fun launchWithFront(ctx: Context, service: AccessibilityService, action: () -> Unit) {
+        try {
+            service.startActivity(
+                Intent(ctx, MainActivity::class.java).addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                )
+            )
+        } catch (_: Exception) {
+        }
+        handler.postDelayed({
+            if (current != null) {
+                current?.launchedAt = SystemClock.uptimeMillis()
+                action()
+            }
+        }, 900)
+    }
+
     /** Buka ulang WhatsApp untuk job aktif (dipakai jika WA tidak muncul setelah dialog pilihan). */
     fun relaunch() {
         val j = current ?: return
+        val ctx = appCtx
+        val service = WaAccessibilityService.instance
         j.relaunches++
         j.launchedAt = SystemClock.uptimeMillis()
-        try {
-            j.launch?.invoke()
-        } catch (_: Exception) {
+        if (ctx == null || service == null) return
+        launchWithFront(ctx, service) {
+            try {
+                j.launch?.invoke()
+            } catch (_: Exception) {
+            }
         }
     }
 
