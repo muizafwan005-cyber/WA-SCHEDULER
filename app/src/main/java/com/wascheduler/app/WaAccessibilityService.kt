@@ -121,8 +121,12 @@ class WaAccessibilityService : AccessibilityService() {
     /** true jika layar depan masih WhatsApp atau dialog pilihan. */
     fun isWaOrChooserForeground(): Boolean {
         val p = rootInActiveWindow?.packageName?.toString().orEmpty()
-        return p.startsWith("com.whatsapp") || p in chooserPkgs
+        return p.startsWith("com.whatsapp") || p in chooserPkgs || p == "android"
     }
+
+    /** true jika aplikasi ini sendiri sedang di depan layar. */
+    fun isOwnAppForeground(): Boolean =
+        rootInActiveWindow?.packageName?.toString() == packageName
 
     /** Klik opsi dialog hanya jika dialog benar-benar tampil (tidak pernah mengklik isi WhatsApp). */
     private fun tryClickChooser(): Boolean {
