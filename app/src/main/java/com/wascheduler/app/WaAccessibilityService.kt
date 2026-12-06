@@ -43,6 +43,8 @@ class WaAccessibilityService : AccessibilityService() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var lastChooserClick = 0L
     private var chooserPending = false
+    @Volatile private var chooserEventPkg = ""
+    @Volatile private var chooserEventAt = 0L
     private var lastSearchBtnClick = 0L
     private var lastStepAt = 0L
     private var lastDiagAt = 0L
@@ -91,17 +93,29 @@ class WaAccessibilityService : AccessibilityService() {
         "com.google.android.intentresolver"
     )
 
-    /** Root jendela dialog pilihan (Xiaomi XSpace / resolver) jika SEDANG tampil, selain itu null. */
+    /**
+     * Root jendela dialog pilihan jika SEDANG tampil di depan, selain itu null.
+     * Dialog dikenali dari: paket yang dikenal, paket dari event dialog yang baru saja terjadi,
+     * atau (cadangan) layar non-WhatsApp yang memuat opsi "WhatsApp" + "Aplikasi ganda".
+     */
     private fun findChooserRoot(): AccessibilityNodeInfo? {
-        val active = rootInActiveWindow
-        val ap = active?.packageName?.toString().orEmpty()
-        if (active != null && (ap in chooserPkgs || ap == "android")) return active
-        val winList = try { windows } catch (_: Exception) { null } ?: return null
-        for (w in winList) {
-            val r = w.root ?: continue
-            if (r.packageName?.toString() in chooserPkgs) return r
+        val active = rootInActiveWindow ?: return null
+        val ap = active.packageName?.toString().orEmpty()
+        if (ap.isEmpty() || ap.startsWith("com.whatsapp") || ap == packageName) return null
+        if (ap in chooserPkgs || ap == "android") return active
+        val recent = SystemClock.uptimeMillis() - chooserEventAt < 15000
+        if (recent && ap == chooserEventPkg) return active
+        if (ap == "com.miui.home" || ap == "com.android.systemui") return null
+
+        val all = mutableListOf<AccessibilityNodeInfo>()
+        collectNodes(active, all)
+        val waLabels = all.filter { hasVisibleBounds(it) && !isEditableNode(it) &&
+            labelOf(it).startsWith("WhatsApp", ignoreCase = true) }
+        val hasDual = waLabels.any {
+            val l = labelOf(it).lowercase()
+            l.contains("ganda") || l.contains("dual") || l.contains("clone")
         }
-        return null
+        return if (hasDual || waLabels.size >= 2) active else null
     }
 
     /** true jika layar depan masih WhatsApp atau dialog pilihan. */
@@ -113,6 +127,7 @@ class WaAccessibilityService : AccessibilityService() {
     /** Klik opsi dialog hanya jika dialog benar-benar tampil (tidak pernah mengklik isi WhatsApp). */
     private fun tryClickChooser(): Boolean {
         val root = findChooserRoot() ?: return false
+        if ((SendCoordinator.current?.chooserClicks ?: 0) >= 8) return false
         val now = SystemClock.uptimeMillis()
         if (now - lastChooserClick < 1500) return true
         lastChooserClick = now
@@ -167,6 +182,11 @@ class WaAccessibilityService : AccessibilityService() {
                 (cls.contains("Resolver", true) || cls.contains("Chooser", true))) ||
             cls.contains("XSpace", true)
         if (!isChooser) return false
+        Log.d(TAG, "Dialog pilihan terdeteksi: pkg=$pkg cls=$cls")
+        if (pkg.isNotEmpty()) {
+            chooserEventPkg = pkg
+            chooserEventAt = SystemClock.uptimeMillis()
+        }
         scheduleChooserClick()
         return true
     }
@@ -374,7 +394,7 @@ class WaAccessibilityService : AccessibilityService() {
             // WhatsApp tidak muncul 8 detik setelah dibuka (mis. klik dialog pilihan tidak meluncurkan WA):
             // buka ulang, maksimal 2 kali.
             val t = SystemClock.uptimeMillis()
-            if (job.launchedAt > 0 && t - job.launchedAt > 7000 && job.relaunches < 2) {
+            if (job.launchedAt > 0 && t - job.launchedAt > 8000 && job.relaunches < 2) {
                 Log.d(TAG, "WhatsApp tidak muncul, buka ulang (${job.relaunches + 1}) untuk ${job.target}")
                 SendCoordinator.relaunch()
             }
@@ -401,16 +421,6 @@ class WaAccessibilityService : AccessibilityService() {
             if (now - job.lastClick > job.settleMs) {
                 SendCoordinator.finish(true, "")
             }
-            return
-        }
-
-        // WhatsApp terbuka tetapi layarnya salah (mis. masih chat penerima sebelumnya / daftar chat)
-        // dan tidak ada kemajuan > 12 detik: buka ulang dari awal (maks 2x).
-        if (job.clicks == 0 && job.pickAttempts == 0 && job.typedAt == 0L &&
-            job.launchedAt > 0 && now - job.launchedAt > 12000 && job.relaunches < 2
-        ) {
-            Log.d(TAG, "Layar WhatsApp tidak sesuai, buka ulang untuk ${job.target}")
-            SendCoordinator.relaunch()
             return
         }
 
