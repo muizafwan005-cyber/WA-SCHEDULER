@@ -76,6 +76,8 @@ class MainActivity : AppCompatActivity() {
             "${mark(Perms.overlay(this))} Tampil di atas aplikasi lain",
             "${mark(Perms.exactAlarm(this))} Alarm tepat waktu",
             "${mark(Perms.batteryOk(this))} Bebas penghemat baterai"
+        ).plus(
+            if (Perms.isMiui()) listOf("${mark(Perms.miuiPopupOk(this))} Pop-up di latar belakang (Xiaomi)") else emptyList()
         ).joinToString("\n")
     }
 
@@ -99,6 +101,14 @@ class MainActivity : AppCompatActivity() {
             }
             !Perms.batteryOk(this) ->
                 startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkgUri))
+            !Perms.miuiPopupOk(this) -> {
+                Toast.makeText(
+                    this,
+                    "Cari \"Tampilkan jendela pop-up saat berjalan di latar belakang\" lalu pilih Izinkan",
+                    Toast.LENGTH_LONG
+                ).show()
+                Perms.openMiuiPopupSettings(this)
+            }
             else ->
                 Toast.makeText(this, "Semua izin sudah aktif", Toast.LENGTH_SHORT).show()
         }
