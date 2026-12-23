@@ -163,7 +163,7 @@ class EditActivity : AppCompatActivity() {
     // =====================================================
     private fun pickRecipientFromWhatsApp() {
         if (WaAccessibilityService.instance == null) {
-            toast("Aktifkan Accessibility Service WA Scheduler terlebih dahulu")
+            toast("Aktifkan Accessibility Service Sender terlebih dahulu")
             return
         }
 

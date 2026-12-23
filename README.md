@@ -1,4 +1,4 @@
-# Penjadwal WA (Android)
+# Sender (Android)
 
 Aplikasi Android untuk mengirim pesan WhatsApp terjadwal, langsung dari HP tanpa server.
 
@@ -32,7 +32,7 @@ Alternatif: buka folder ini di Android Studio, lalu **Build > Build APK(s)**.
 
 Buka aplikasi lalu ketuk **Atur izin yang belum aktif** berulang kali sampai semua bertanda centang:
 
-1. **Layanan aksesibilitas**: aktifkan "Penjadwal WA". Dipakai untuk menekan tombol Kirim di WhatsApp.
+1. **Layanan aksesibilitas**: aktifkan "Sender". Dipakai untuk menekan tombol Kirim di WhatsApp.
 2. **Tampil di atas aplikasi lain**: agar aplikasi bisa membuka WhatsApp otomatis dari latar belakang.
 3. **Alarm tepat waktu**: agar pesan terkirim pada menit yang dijadwalkan.
 4. **Bebas penghemat baterai**: agar alarm tidak ditunda sistem.

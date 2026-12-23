@@ -87,7 +87,7 @@ class MainActivity : AppCompatActivity() {
             !Perms.accessibilityOn(this) -> {
                 Toast.makeText(
                     this,
-                    "Cari \"Penjadwal WA\" di daftar layanan lalu aktifkan",
+                    "Cari \"Sender\" di daftar layanan lalu aktifkan",
                     Toast.LENGTH_LONG
                 ).show()
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
